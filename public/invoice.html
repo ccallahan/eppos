@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Invoice</title>
+<link rel="stylesheet" href="/shared/invoice.css">
+<style>
+  body { margin: 0; background: #e9ecf2; font-family: Arial, Helvetica, sans-serif; color: #1d2433; }
+  .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+         padding: 10px 16px; background: #fff; border-bottom: 1px solid #d8dce6; }
+  .bar .who { font-weight: bold; color: #2c47a3; }
+  .bar .meta { font-size: 13px; color: #555; }
+  .bar button { font: inherit; font-weight: bold; padding: 9px 16px; border-radius: 6px; border: 0; background: #2c47a3; color: #fff; cursor: pointer; }
+  main { padding: 20px 12px 48px; }
+  .msg { max-width: 520px; margin: 80px auto; text-align: center; font-size: 18px; }
+</style>
+</head>
+<body>
+<div class="bar no-print">
+  <div><div class="who" id="who"></div><div class="meta" id="meta"></div></div>
+  <button id="print" type="button">Print / Save PDF</button>
+</div>
+<main class="print-root"><div class="sheets" id="sheets"></div></main>
+<script type="module">
+  import { mountInvoice } from '/shared/invoice-form.js';
+  import { money } from '/shared/totals.js';
+  const token = location.pathname.split('/').pop();
+  const params = new URLSearchParams(location.search);
+  const s = params.get('s');
+  const track = (type) => params.get('preview') ? null :
+    fetch(`/api/public/invoice/${token}/event`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, s }), keepalive: true }).catch(() => {});
+
+  const res = await fetch(`/api/public/invoice/${token}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    document.querySelector('main').innerHTML = `<div class="msg">${data.error || 'Invoice not found.'}</div>`;
+  } else {
+    const { job, settings } = data;
+    document.title = `Invoice #${job.invoice_number} – ${settings.company_name}`;
+    document.getElementById('who').textContent = settings.company_name;
+    document.getElementById('meta').textContent = `Invoice #${job.invoice_number} · Total ${money(job.totals.total, { symbol: true })}${job.status === 'paid' ? ' · PAID' : ''}`;
+    await document.fonts?.ready;
+    mountInvoice(document.getElementById('sheets'), job, settings);
+    track('view');
+  }
+  document.getElementById('print').onclick = () => { track('print'); window.print(); };
+</script>
+</body>
+</html>

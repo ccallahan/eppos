@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office · Invoices</title>
+<link rel="stylesheet" href="/shared/app.css">
+<link rel="stylesheet" href="/shared/invoice.css">
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .top { display: flex; align-items: center; gap: 18px; padding: 0 18px; height: 54px; background: var(--blue); color: #fff; flex: none; }
+  .top h1 { font-size: 17px; letter-spacing: .3px; }
+  .top nav { display: flex; gap: 4px; }
+  .top nav a { color: #dfe6ff; text-decoration: none; padding: 7px 12px; border-radius: 6px; font-weight: 600; }
+  .top nav a.on, .top nav a:hover { background: rgba(255,255,255,.15); color: #fff; }
+  .top .note { margin-left: auto; font-size: 12px; color: #dfe6ff; }
+  .view { flex: 1; min-height: 0; display: none; }
+  .view.on { display: flex; }
+
+  /* Invoices view: list | editor | preview */
+  .list { width: 300px; flex: none; border-right: 1px solid var(--line); background: #fff; display: flex; flex-direction: column; min-height: 0; }
+  .list .filters { padding: 12px; border-bottom: 1px solid var(--line); }
+  .list .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .list .chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--mute); }
+  .list .chips button.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .list .chips .n { opacity: .75; margin-left: 3px; }
+  .list .items { overflow: auto; flex: 1; }
+  .item { padding: 11px 14px; border-bottom: 1px solid #eef0f4; cursor: pointer; }
+  .item:hover { background: #f7f8fb; }
+  .item.on { background: var(--blue-l); box-shadow: inset 3px 0 0 var(--blue); }
+  .item .r1 { display: flex; gap: 6px; align-items: baseline; }
+  .item .c { font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .item .a { font-size: 13px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .r3 { display: flex; gap: 5px; align-items: center; margin-top: 5px; font-size: 12px; color: var(--mute); flex-wrap: wrap; }
+
+  .editor { width: 480px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: #f8f9fc; }
+  .editor .bar { position: sticky; top: 0; z-index: 3; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .editor .bar .st { display: flex; flex-direction: column; margin-right: auto; }
+  .editor .bar .st b { font-size: 15px; }
+  .editor .body { padding: 14px; }
+  .editor .card { margin-bottom: 12px; padding: 14px; }
+  .editor h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--mute); margin-bottom: 10px; display: flex; align-items: center; }
+  .editor h3 .spacer { flex: 1; }
+  table.lines { width: 100%; border-collapse: collapse; }
+  table.lines th { font-size: 11px; text-transform: uppercase; color: var(--mute); text-align: left; font-weight: 700; padding: 0 3px 4px; }
+  table.lines td { padding: 2px 3px; }
+  table.lines input { padding: 6px 7px; font-size: 14px; }
+  table.lines td.amt { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; padding-left: 6px; color: var(--mute); }
+  table.lines .x { border: 0; background: none; color: #a3a9b8; cursor: pointer; font-size: 18px; padding: 0 2px; }
+  table.lines input.miss { border-color: #f0c36d; background: #fffaf0; }
+  .tot { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .tot .g { font-weight: 800; font-size: 16px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .preview { flex: 1; overflow: auto; padding: 22px; min-width: 0; }
+  .preview .sheets { gap: 18px; }
+  .blank { margin: auto; color: var(--mute); text-align: center; }
+  .saving { font-size: 12px; color: var(--mute); }
+
+  .timeline { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .timeline li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eef0f4; }
+  .timeline .ic { width: 22px; text-align: center; flex: none; }
+  .timeline .when { color: var(--mute); font-size: 12px; }
+  .track-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .track-sum div { background: #f3f5fa; border-radius: 8px; padding: 8px 10px; }
+  .track-sum b { display: block; font-size: 18px; }
+  .track-sum span { font-size: 12px; color: var(--mute); }
+
+  /* Tracking view */
+  .page { flex: 1; overflow: auto; padding: 22px; }
+  .page h2 { font-size: 20px; margin-bottom: 4px; }
+  table.data { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+  table.data th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--mute); background: #f6f7fa; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  table.data td { padding: 10px 12px; border-bottom: 1px solid #eef0f4; vertical-align: top; }
+  table.data tr.click { cursor: pointer; }
+  table.data tr.click:hover td { background: #f7f8fb; }
+  table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+  .kpis .card b { display: block; font-size: 24px; }
+  .kpis .card span { color: var(--mute); font-size: 13px; }
+
+  .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1200px; }
+  .settings .card h3 { font-size: 15px; margin-bottom: 12px; }
+  #print-root { display: none; }
+  @media print { body { height: auto; overflow: visible; display: block; } .top, .view { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="top no-print">
+  <h1>⚡ Office</h1>
+  <nav>
+    <a href="#/jobs" data-v="jobs">Invoices</a>
+    <a href="#/tracking" data-v="tracking">Sent &amp; Tracking</a>
+    <a href="#/settings" data-v="settings">Settings</a>
+  </nav>
+  <div class="note" id="smtpNote"></div>
+</div>
+
+<section class="view no-print" id="v-jobs">
+  <aside class="list">
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search customer, address, invoice #">
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="items" id="items"></div>
+    <div style="padding:10px;border-top:1px solid var(--line)"><button class="btn" id="newJob" style="width:100%">＋ New job</button></div>
+  </aside>
+  <div class="editor" id="editor"><div class="blank" style="padding:60px 20px">Select a job on the left.</div></div>
+  <div class="preview" id="preview"></div>
+</section>
+
+<section class="view no-print" id="v-tracking"><div class="page" id="tracking"></div></section>
+<section class="view no-print" id="v-settings"><div class="page" id="settings"></div></section>
+
+<div id="print-root" class="print-root"><div class="sheets" id="print-sheets"></div></div>
+
+<dialog id="sendDlg">
+  <form method="dialog">
+    <div class="dh">Send invoice</div>
+    <div class="db stack">
+      <div class="seg" id="sendMethod" style="width:100%">
+        <button type="button" data-m="email" class="on" style="flex:1">Email</button>
+        <button type="button" data-m="link" style="flex:1">Copy link (text / other)</button>
+      </div>
+      <div id="emailFields" class="stack">
+        <label class="f"><span>To</span><input type="email" id="sTo" placeholder="customer@example.com" multiple></label>
+        <label class="f"><span>Cc</span><input type="email" id="sCc" multiple></label>
+        <label class="f"><span>Subject</span><input id="sSubject"></label>
+        <label class="f"><span>Message</span><textarea id="sMsg" rows="8"></textarea></label>
+      </div>
+      <p class="small mute" id="sendHint"></p>
+      <div id="sendResult"></div>
+    </div>
+    <div class="df">
+      <button class="btn" value="cancel" formnovalidate>Close</button>
+      <button class="btn primary" id="sendGo" type="button">Send</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="office.js"></script>
+</body>
+</html>

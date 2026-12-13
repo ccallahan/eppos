@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "eppay", "runtimeExecutable": "node", "runtimeArgs": ["--env-file-if-exists=.env", "--watch", "server.js"], "port": 3000 }
+  ]
+}
