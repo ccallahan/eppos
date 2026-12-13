@@ -2,9 +2,12 @@ import express from 'express';
 import { resolve } from 'node:path';
 import { jobsApi, publicApi, resendWebhook } from './src/api.js';
 import { emailProvider } from './src/mailer.js';
+import { getSettings } from './src/db.js';
+import { isTailnetIp, isLoopbackIp, tailscaleIdentity, officeLoginGuard } from './src/tailscale.js';
 
 const app = express();
-app.set('trust proxy', true);
+// Only trust X-Forwarded-* from a proxy on this machine (Caddy), so clients can't spoof their IP.
+app.set('trust proxy', 'loopback');
 const PUBLIC = resolve('public');
 
 /** Optional shared-password protection (HTTP Basic auth) for the field and office sides. */
@@ -19,6 +22,16 @@ function requirePassword(envVar, realm) {
   };
 }
 
+/**
+ * PORTAL_ACCESS=tailscale: the field and office portals (and the landing page) answer only
+ * Tailscale addresses, plus this machine itself. Customer invoice links stay public.
+ * The Caddyfile does the same; this is a second lock in case the app is reached some other way.
+ */
+function portalGuard(req, res, next) {
+  if (process.env.PORTAL_ACCESS !== 'tailscale' || isTailnetIp(req.ip) || isLoopbackIp(req.ip)) return next();
+  res.status(404).send('Not found');
+}
+
 // Resend delivery webhooks (needs the raw body, so it comes before any JSON parser).
 app.use(resendWebhook());
 
@@ -27,6 +40,8 @@ app.use(publicApi());
 app.get('/i/:token', (req, res) => res.sendFile(resolve(PUBLIC, 'invoice.html')));
 
 // Field side
+app.use(['/field', '/office'], portalGuard, tailscaleIdentity());
+app.use('/office', officeLoginGuard());
 app.use('/field', requirePassword('FIELD_PASSWORD', 'Field'));
 app.use('/field/api', jobsApi('field'));
 app.use('/field', express.static(resolve(PUBLIC, 'field')));
@@ -37,12 +52,19 @@ app.use('/office/api', jobsApi('office'));
 app.use('/office', express.static(resolve(PUBLIC, 'office')));
 
 app.use('/shared', express.static(resolve(PUBLIC, 'shared')));
-app.get('/', (req, res) => res.sendFile(resolve(PUBLIC, 'index.html')));
+app.get('/', portalGuard, (req, res) => res.sendFile(resolve(PUBLIC, 'index.html')));
 
 const port = +(process.env.PORT || 3000);
-app.listen(port, () => {
+// Behind Caddy set HOST=127.0.0.1 so the app is only reachable through the proxy.
+const host = process.env.HOST || undefined;
+app.listen(port, host, () => {
   console.log(`EP Pay running on http://localhost:${port}`);
   console.log(`  Field:  http://localhost:${port}/field/   Office: http://localhost:${port}/office/`);
+  if (process.env.PORTAL_ACCESS === 'tailscale') {
+    console.log('  Field and office portals: Tailscale only');
+    if (process.env.OFFICE_LOGINS) console.log(`  Office limited to: ${process.env.OFFICE_LOGINS}`);
+    if (!getSettings().public_base_url) console.log('  ⚠ PUBLIC_BASE_URL not set: invoice links would point at the Tailscale address, which customers cannot open.');
+  }
   const provider = emailProvider();
   if (provider === 'resend') {
     console.log(`  Email: Resend (from ${process.env.MAIL_FROM || '⚠ MAIL_FROM not set'})`);

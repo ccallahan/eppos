@@ -14,6 +14,7 @@
   .top nav a { color: #dfe6ff; text-decoration: none; padding: 7px 12px; border-radius: 6px; font-weight: 600; }
   .top nav a.on, .top nav a:hover { background: rgba(255,255,255,.15); color: #fff; }
   .top .note { margin-left: auto; font-size: 12px; color: #dfe6ff; }
+  .top .note + .note { margin-left: 14px; }
   .view { flex: 1; min-height: 0; display: none; }
   .view.on { display: flex; }
 
@@ -93,6 +94,7 @@
     <a href="#/settings" data-v="settings">Settings</a>
   </nav>
   <div class="note" id="smtpNote"></div>
+  <div class="note" id="whoami"></div>
 </div>
 
 <section class="view no-print" id="v-jobs">

@@ -113,7 +113,10 @@ CREATE INDEX IF NOT EXISTS idx_sends_job ON sends(job_id);
 const sendCols = db.prepare('PRAGMA table_info(sends)').all().map((c) => c.name);
 if (!sendCols.includes('provider_id')) db.exec('ALTER TABLE sends ADD COLUMN provider_id TEXT');
 if (!sendCols.includes('delivery_status')) db.exec('ALTER TABLE sends ADD COLUMN delivery_status TEXT');   // delivered | bounced | complained | delayed | failed
+if (!sendCols.includes('sent_by')) db.exec('ALTER TABLE sends ADD COLUMN sent_by TEXT');            // Tailscale name of the office user who sent it
 db.exec('CREATE INDEX IF NOT EXISTS idx_sends_provider ON sends(provider_id)');
+const workerCols = db.prepare('PRAGMA table_info(workers)').all().map((c) => c.name);
+if (!workerCols.includes('tailscale_login')) db.exec('ALTER TABLE workers ADD COLUMN tailscale_login TEXT'); // links a worker to their Tailscale account
 
 const DEFAULT_SETTINGS = {
   company_name: 'DAVID F. OLDHAM',

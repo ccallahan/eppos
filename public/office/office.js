@@ -367,7 +367,7 @@ async function loadActivity() {
   const t = cur.tracking || {};
   const items = [
     ...sends.map((s) => ({ at: s.sent_at, ic: s.method === 'link' ? '🔗' : s.status === 'failed' ? '⚠️' : '📤',
-      text: s.method === 'link' ? 'Link copied for sharing' : `${s.status === 'failed' ? 'Email FAILED' : s.status === 'outbox' ? 'Email saved to outbox (email not set up)' : 'Emailed'} to ${esc(s.to_email)}${s.cc ? ', cc ' + esc(s.cc) : ''}${s.error ? ' – ' + esc(s.error) : ''}` })),
+      text: (s.method === 'link' ? 'Link copied for sharing' : `${s.status === 'failed' ? 'Email FAILED' : s.status === 'outbox' ? 'Email saved to outbox (email not set up)' : 'Emailed'} to ${esc(s.to_email)}${s.cc ? ', cc ' + esc(s.cc) : ''}${s.error ? ' – ' + esc(s.error) : ''}`) + (s.sent_by ? ` <span class="mute">by ${esc(s.sent_by)}</span>` : '') })),
     ...events.map((e) => ({ at: e.at, ic: EVENT[e.type]?.[0] || '•', text: `${EVENT[e.type]?.[1] || e.type}${e.ua ? ` <span class="mute">· ${esc(PROVIDER_EVENTS.has(e.type) ? e.ua : device(e.ua))}</span>` : ''}` })),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
   el.innerHTML = `<h3>Delivery &amp; tracking</h3>
@@ -488,10 +488,11 @@ async function renderSettings() {
         <p class="small" style="margin:0">Email delivery: ${boot.email_provider === 'resend' ? '✅ Resend' : boot.email_provider === 'smtp' ? '✅ SMTP' : '⚠️ not configured – put RESEND_API_KEY and MAIL_FROM in the .env file and restart the server.'}</p>
       </div>
       <div class="card"><h3>Workers &amp; default hourly rates</h3>
-        <table class="lines" id="wkT"><thead><tr><th>Name</th><th>Rate</th><th></th></tr></thead><tbody>
-        ${boot.workers.map((w) => `<tr data-id="${w.id}"><td><input data-w="name" value="${esc(w.name)}"></td><td style="width:100px"><input type="number" step="0.01" data-w="default_rate" value="${esc(w.default_rate ?? '')}"></td><td style="width:20px"><button class="x" data-rm="workers">×</button></td></tr>`).join('')}
-        <tr data-id=""><td><input data-w="name" placeholder="Add worker…"></td><td><input type="number" step="0.01" data-w="default_rate" placeholder="Rate"></td><td></td></tr>
-        </tbody></table></div>
+        <table class="lines" id="wkT"><thead><tr><th>Name</th><th>Rate</th><th>Tailscale login</th><th></th></tr></thead><tbody>
+        ${boot.workers.map((w) => `<tr data-id="${w.id}"><td><input data-w="name" value="${esc(w.name)}"></td><td style="width:90px"><input type="number" step="0.01" data-w="default_rate" value="${esc(w.default_rate ?? '')}"></td><td><input type="email" data-w="tailscale_login" value="${esc(w.tailscale_login ?? '')}" placeholder="name@example.com"></td><td style="width:20px"><button class="x" data-rm="workers">×</button></td></tr>`).join('')}
+        <tr data-id=""><td><input data-w="name" placeholder="Add worker…"></td><td><input type="number" step="0.01" data-w="default_rate" placeholder="Rate"></td><td><input type="email" data-w="tailscale_login" placeholder="Tailscale login"></td><td></td></tr>
+        </tbody></table>
+        <p class="small mute" style="margin:8px 0 0">With a Tailscale login linked, the field app recognises that worker on their own phone, with no name to pick.${boot.identity?.login ? ` You are <b>${esc(boot.identity.login)}</b>.` : ''}</p></div>
       <div class="card"><h3>Materials price list</h3>
         <table class="lines" id="catT"><thead><tr><th>Item</th><th>U/M</th><th>Price</th><th></th></tr></thead><tbody>
         ${boot.catalog.map((c) => `<tr data-id="${c.id}"><td><input data-c="name" value="${esc(c.name)}"></td><td style="width:60px"><input data-c="um" value="${esc(c.um ?? '')}"></td><td style="width:90px"><input type="number" step="0.01" data-c="price" value="${esc(c.price ?? '')}"></td><td style="width:20px"><button class="x" data-rm="catalog">×</button></td></tr>`).join('')}
@@ -560,5 +561,6 @@ window.addEventListener('hashchange', route);
 window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
 
 boot = await api('/bootstrap');
+if (boot.identity) $('#whoami').textContent = `👤 ${boot.identity.name || boot.identity.login || boot.identity.device}`, $('#whoami').title = [boot.identity.login, boot.identity.device].filter(Boolean).join(' · ');
 $('#smtpNote').textContent = boot.email_provider ? '' : 'Email not configured – sends go to data/outbox/';
 route();

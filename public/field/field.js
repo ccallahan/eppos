@@ -31,7 +31,7 @@ const STATUS_LABEL = { draft: 'In progress', submitted: 'Sent to office', invoic
 function setHeader(title, back) {
   $('#title').textContent = title;
   $('#back').hidden = !back;
-  $('#me').textContent = me ? `👷 ${me}` : 'Who are you?';
+  $('#me').textContent = me ? `👷 ${me}${boot?.me ? ' ✓' : ''}` : 'Who are you?';
 }
 
 // ------------------------------------------------------------------ views
@@ -41,6 +41,7 @@ function viewWho() {
   $('#foot').hidden = true;
   $('#main').innerHTML = `<div class="who">
     <p class="mute">Pick your name. Tickets you start will be labeled with it.</p>
+    ${boot.identity?.login ? `<p class="small mute">Tailscale shows you as <b>${esc(boot.identity.login)}</b>, which isn't linked to a worker yet. The office can link it in Settings so you're recognised automatically.</p>` : ''}
     ${boot.workers.map((w) => `<button class="btn" data-w="${esc(w.name)}">${esc(w.name)}</button>`).join('')}
     <div class="row" style="margin-top:14px"><input id="other" placeholder="Someone else…"><button class="btn primary" id="go">OK</button></div>
   </div>`;
@@ -238,6 +239,7 @@ async function route() {
   const h = location.hash || '#/';
   try {
     if (!me && h !== '#/who') return (location.hash = '#/who');
+    if (h === '#/who' && boot.me) return (location.hash = '#/');
     if (h === '#/who') return viewWho();
     if (h === '#/new') return viewJob(null);
     const m = h.match(/^#\/job\/(\d+)/);
@@ -253,10 +255,15 @@ $('#back').onclick = () => {
   dirty = false;
   location.hash = '#/';
 };
-$('#me').onclick = () => (location.hash = '#/who');
+$('#me').onclick = () => {
+  // Recognised through Tailscale: the name follows the device's login, so there's nothing to pick.
+  if (boot.me) return toast(`Recognised through Tailscale as ${boot.identity.login} (${boot.identity.device})`);
+  location.hash = '#/who';
+};
 window.addEventListener('hashchange', route);
 window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 
 boot = await api('/bootstrap');
+if (boot.me) { me = boot.me; localStorage.setItem('field.me', me); }
 $('#catalog').innerHTML = boot.catalog.map((c) => `<option value="${esc(c.name)}">`).join('');
 route();

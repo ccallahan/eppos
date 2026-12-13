@@ -223,6 +223,12 @@ function fail(res, e) {
   res.status(e.status || 500).json({ error: e.message || 'Server error' });
 }
 
+/** The active worker linked to a Tailscale identity, if any. */
+function workerFor(ts) {
+  if (!ts?.login) return null;
+  return db.prepare('SELECT id, name FROM workers WHERE active = 1 AND lower(tailscale_login) = ?').get(ts.login) || null;
+}
+
 /** API used by both the field app and the office app; `role` decides what is allowed. */
 export function jobsApi(role) {
   const r = express.Router();
@@ -230,9 +236,13 @@ export function jobsApi(role) {
 
   r.get('/bootstrap', wrap((req, res) => {
     const s = getSettings();
+    const ts = req.tsUser;
     res.json({
       role,
-      workers: db.prepare('SELECT id, name, default_rate FROM workers WHERE active = 1 ORDER BY name').all().map((w) => role === 'field' ? { id: w.id, name: w.name } : w),
+      // Who Tailscale says is on this connection, and the worker that login is linked to.
+      identity: ts ? { login: ts.login, name: ts.name, device: ts.device } : null,
+      me: workerFor(ts)?.name ?? null,
+      workers: db.prepare('SELECT id, name, default_rate, tailscale_login FROM workers WHERE active = 1 ORDER BY name').all().map((w) => role === 'field' ? { id: w.id, name: w.name } : w),
       catalog: db.prepare('SELECT id, name, um, price FROM catalog WHERE active = 1 ORDER BY name').all().map((c) => role === 'field' ? { id: c.id, name: c.name, um: c.um } : c),
       settings: role === 'office' ? s : { tax_rate: s.tax_rate },
       email_provider: emailProvider(),
@@ -255,7 +265,9 @@ export function jobsApi(role) {
   }));
 
   r.post('/jobs', wrap((req, res) => {
-    const id = saveJob(null, req.body, { role, user: str(req.body.created_by) });
+    // A field worker recognised through Tailscale can't file tickets under someone else's name.
+    const linked = role === 'field' ? workerFor(req.tsUser)?.name : null;
+    const id = saveJob(null, req.body, { role, user: linked || str(req.body.created_by) });
     res.status(201).json(loadJob(id));
   }));
 
@@ -310,8 +322,8 @@ export function jobsApi(role) {
     const subject = str(req.body?.subject) || fillTemplate(settings.email_subject, job);
     const message = req.body?.message != null ? String(req.body.message) : fillTemplate(settings.email_message, job);
 
-    const sendId = Number(db.prepare(`INSERT INTO sends (job_id, method, to_email, cc, subject, message, status) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, method, to, cc, subject, message, method === 'link' ? 'link' : 'pending').lastInsertRowid);
+    const sendId = Number(db.prepare(`INSERT INTO sends (job_id, method, to_email, cc, subject, message, status, sent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, method, to, cc, subject, message, method === 'link' ? 'link' : 'pending', req.tsUser?.name || req.tsUser?.login || null).lastInsertRowid);
     const base = baseUrl(req);
     const link = `${base}/i/${job.public_token}?s=${sendId}`;
     const pixel = `${base}/o/${job.public_token}.gif?s=${sendId}`;
@@ -343,15 +355,16 @@ export function jobsApi(role) {
   r.get('/settings', wrap((req, res) => res.json(getSettings())));
   r.put('/settings', wrap((req, res) => res.json(saveSettings(req.body || {}))));
 
-  for (const [table, cols] of [['workers', ['name', 'default_rate']], ['catalog', ['name', 'um', 'price']]]) {
+  const clean = (c, v) => (c === 'price' || c === 'default_rate' ? num(v) : c === 'tailscale_login' ? (str(v) || '').toLowerCase() || null : str(v));
+  for (const [table, cols] of [['workers', ['name', 'default_rate', 'tailscale_login']], ['catalog', ['name', 'um', 'price']]]) {
     r.post(`/${table}`, wrap((req, res) => {
-      const vals = cols.map((c) => (c === 'price' || c === 'default_rate' ? num(req.body[c]) : str(req.body[c])));
+      const vals = cols.map((c) => clean(c, req.body[c]));
       if (!vals[0]) throw new HttpError(400, 'Name is required');
       const id = db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...vals).lastInsertRowid;
       res.status(201).json({ id: Number(id) });
     }));
     r.put(`/${table}/:id`, wrap((req, res) => {
-      const vals = cols.map((c) => (c === 'price' || c === 'default_rate' ? num(req.body[c]) : str(req.body[c])));
+      const vals = cols.map((c) => clean(c, req.body[c]));
       db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...vals, +req.params.id);
       res.json({ ok: true });
     }));
@@ -373,7 +386,7 @@ function logEvent(req, token, type) {
   if (!job) return null;
   const sendId = num(req.query.s ?? req.body?.s);
   const validSend = sendId && db.prepare('SELECT id FROM sends WHERE id = ? AND job_id = ?').get(sendId, job.id) ? sendId : null;
-  const ip = (req.get('x-forwarded-for') || req.socket.remoteAddress || '').split(',')[0].trim();
+  const ip = req.ip || '';
   db.prepare('INSERT INTO events (job_id, send_id, type, ip, ua) VALUES (?, ?, ?, ?, ?)').run(job.id, validSend, type, ip, (req.get('user-agent') || '').slice(0, 300));
   return job.id;
 }

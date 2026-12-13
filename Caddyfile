@@ -1,0 +1,67 @@
+# Caddy reverse proxy for EP Pay: two sites in front of the one app.
+#
+#   1. The public site (your domain) serves ONLY what customers and Resend need:
+#      invoice links, the open-tracking image, and the delivery webhook.
+#   2. The tailnet site (this machine's Tailscale name) serves the field and
+#      office portals, and only to devices on your tailnet.
+#
+# Before starting Caddy:
+#   - Point your domain's DNS at this server and open ports 80 and 443.
+#   - In the Tailscale admin console, turn on MagicDNS and HTTPS certificates.
+#     On Linux, let Caddy fetch the tailnet certificate by adding
+#     TS_PERMIT_CERT_UID=caddy to /etc/default/tailscaled and restarting tailscaled.
+#   - Set both names below, or run Caddy with EPPAY_DOMAIN and EPPAY_TAILNET_HOST.
+#   - Run the app with HOST=127.0.0.1 and PORTAL_ACCESS=tailscale (see .env.example).
+#
+# Run:  caddy run --config Caddyfile     (or put it in /etc/caddy/Caddyfile)
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		# Invoice links carry a secret token; don't leak it to other sites.
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	request_body {
+		max_size 5MB
+	}
+	log
+}
+
+# ---------- Public: customers and Resend ----------
+{$EPPAY_DOMAIN:invoices.yourdomain.com} {
+	import common
+
+	# Invoice page, its scripts and styles, tracking image, public API, Resend webhook.
+	@customer path /i/* /o/* /api/public/* /shared/* /webhooks/resend
+	handle @customer {
+		# Keep invoices out of search engines and caches (a cached tracking image
+		# would hide repeat opens).
+		header /i/* X-Robots-Tag "noindex, nofollow"
+		header /i/* Cache-Control "no-store"
+		header /api/public/* Cache-Control "no-store"
+		# Passes the real client IP in X-Forwarded-For (used for open tracking) and
+		# the raw body untouched, which Resend's webhook signature needs.
+		reverse_proxy {$EPPAY_UPSTREAM:127.0.0.1:3000}
+	}
+
+	# Everything else, including /field and /office, does not exist here.
+	handle {
+		respond "Not found" 404
+	}
+}
+
+# ---------- Tailnet only: field and office portals ----------
+# Caddy gets the certificate for a *.ts.net name from the local Tailscale daemon.
+{$EPPAY_TAILNET_HOST:eppay.your-tailnet.ts.net} {
+	import common
+
+	# Tailscale addresses only. Anyone who reaches this name another way is refused.
+	@outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+	respond @outside "Not found" 404
+
+	reverse_proxy {$EPPAY_UPSTREAM:127.0.0.1:3000}
+}
