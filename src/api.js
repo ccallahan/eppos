@@ -2,7 +2,7 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { db, tx, getSettings, saveSettings } from './db.js';
 import { sendMail, emailProvider, verifyResendWebhook } from './mailer.js';
-import { computeTotals, money } from '../public/shared/totals.js';
+import { computeTotals, money, normUm } from '../public/shared/totals.js';
 
 const LOCKED_FOR_FIELD = new Set(['invoiced', 'sent', 'paid', 'void']);
 const STATUSES = new Set(['draft', 'submitted', 'invoiced', 'sent', 'paid', 'void']);
@@ -80,6 +80,7 @@ function fillDefaults(body) {
       if (m.price === null) m.price = c.price;
       if (!m.um) m.um = c.um;
     }
+    m.um = normUm(m.um);
   }
   for (const l of body.labor) {
     if (l.rate === null) {
@@ -122,6 +123,9 @@ const HEADER_FIELDS = ['customer_line1', 'customer_line2', 'customer_email', 'ph
 
 function saveJob(id, body, { role, user }) {
   const b = normalize(body);
+  // U/M sets how the price is divided (C = per 100, M = per 1,000), so like prices it's the
+  // office's call: field saves keep the office's unit, or take it from the price list.
+  if (role === 'field') for (const m of b.materials) m.um = null;
   return tx(() => {
     if (id) {
       const existing = db.prepare('SELECT status FROM jobs WHERE id = ?').get(id);
@@ -129,9 +133,13 @@ function saveJob(id, body, { role, user }) {
       if (role === 'field' && LOCKED_FOR_FIELD.has(existing.status)) throw new HttpError(409, 'This job has been invoiced and can only be changed by the office.');
       // Field workers never see prices/rates, so keep the office's values for those.
       if (role === 'field') {
-        const prevM = db.prepare('SELECT description, price FROM materials WHERE job_id = ?').all(id);
+        const prevM = db.prepare('SELECT description, um, price FROM materials WHERE job_id = ?').all(id);
         const prevL = db.prepare('SELECT worker_name, rate FROM labor WHERE job_id = ?').all(id);
-        for (const m of b.materials) if (m.price === null) m.price = prevM.find((p) => p.description === m.description)?.price ?? null;
+        for (const m of b.materials) {
+          const prev = prevM.find((p) => p.description === m.description);
+          if (m.price === null) m.price = prev?.price ?? null;
+          m.um = prev?.um ?? null;
+        }
         for (const l of b.labor) if (l.rate === null) l.rate = prevL.find((p) => p.worker_name === l.worker_name)?.rate ?? null;
         b.inspection_permit = db.prepare('SELECT inspection_permit FROM jobs WHERE id = ?').get(id).inspection_permit;
         b.tax_rate = db.prepare('SELECT tax_rate FROM jobs WHERE id = ?').get(id).tax_rate;
@@ -355,7 +363,7 @@ export function jobsApi(role) {
   r.get('/settings', wrap((req, res) => res.json(getSettings())));
   r.put('/settings', wrap((req, res) => res.json(saveSettings(req.body || {}))));
 
-  const clean = (c, v) => (c === 'price' || c === 'default_rate' ? num(v) : c === 'tailscale_login' ? (str(v) || '').toLowerCase() || null : str(v));
+  const clean = (c, v) => (c === 'price' || c === 'default_rate' ? num(v) : c === 'tailscale_login' ? (str(v) || '').toLowerCase() || null : c === 'um' ? normUm(v) : str(v));
   for (const [table, cols] of [['workers', ['name', 'default_rate', 'tailscale_login']], ['catalog', ['name', 'um', 'price']]]) {
     r.post(`/${table}`, wrap((req, res) => {
       const vals = cols.map((c) => clean(c, req.body[c]));

@@ -1,5 +1,8 @@
 import { mountInvoice } from '/shared/invoice-form.js';
-import { computeTotals, lineAmount, laborAmount, money } from '/shared/totals.js';
+import { computeTotals, lineAmount, laborAmount, money, UM_OPTIONS, normUm } from '/shared/totals.js';
+
+/** U/M picker: ea, C (price per 100) or M (price per 1,000). */
+const umSelect = (attr, um) => `<select ${attr} title="ea = price each · C = price per 100 · M = price per 1,000">${UM_OPTIONS.map((o) => `<option value="${o.value}" title="${o.title}" ${um && normUm(um) === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}</select>`;
 
 const API = '/office/api';
 const $ = (s, el = document) => el.querySelector(s);
@@ -110,21 +113,21 @@ function renderEditor() {
 
   const matRows = j.materials.map((m, i) => `<tr data-i="${i}">
       <td style="width:58px"><input type="number" step="any" data-m="qty" value="${esc(m.qty ?? '')}"></td>
-      <td style="width:54px"><input data-m="um" list="ums" value="${esc(m.um ?? '')}"></td>
+      <td style="width:58px">${umSelect('data-m="um"', m.um)}</td>
       <td><input data-m="description" list="cat" value="${esc(m.description ?? '')}"></td>
       <td style="width:82px"><input type="number" step="0.01" data-m="price" value="${esc(m.price ?? '')}" class="${m.price == null || m.price === '' ? 'miss' : ''}"></td>
       <td class="amt" style="width:70px">${money(lineAmount(m))}</td>
-      <td style="width:20px"><button class="x" data-del="materials">×</button></td></tr>`).join('');
+      <td class="rowbtns"><button class="x" data-dup="materials" title="Duplicate line" aria-label="Duplicate line">⧉</button><button class="x" data-del="materials" title="Remove line" aria-label="Remove line">×</button></td></tr>`).join('');
   const labRows = j.labor.map((l, i) => `<tr data-i="${i}">
       <td><input data-l="worker_name" list="wk" value="${esc(l.worker_name ?? '')}"></td>
       <td style="width:66px"><input type="number" step="0.25" data-l="hours" value="${esc(l.hours ?? '')}"></td>
       <td style="width:82px"><input type="number" step="0.01" data-l="rate" value="${esc(l.rate ?? '')}" class="${l.rate == null || l.rate === '' ? 'miss' : ''}"></td>
       <td class="amt" style="width:70px">${money(laborAmount(l))}</td>
-      <td style="width:20px"><button class="x" data-del="labor">×</button></td></tr>`).join('');
+      <td class="rowbtns"><button class="x" data-dup="labor" title="Duplicate line" aria-label="Duplicate line">⧉</button><button class="x" data-del="labor" title="Remove line" aria-label="Remove line">×</button></td></tr>`).join('');
   const othRows = j.other_charges.map((o, i) => `<tr data-i="${i}">
       <td><input data-o="description" value="${esc(o.description ?? '')}"></td>
       <td style="width:96px"><input type="number" step="0.01" data-o="amount" value="${esc(o.amount ?? '')}"></td>
-      <td style="width:20px"><button class="x" data-del="other_charges">×</button></td></tr>`).join('');
+      <td class="rowbtns"><button class="x" data-dup="other_charges" title="Duplicate line" aria-label="Duplicate line">⧉</button><button class="x" data-del="other_charges" title="Remove line" aria-label="Remove line">×</button></td></tr>`).join('');
 
   $('#editor').innerHTML = `
     <div class="bar">
@@ -154,7 +157,8 @@ function renderEditor() {
         ${field('description', 'Description of work', { area: true })}
       </div>
       <div class="card"><h3>Materials <span class="spacer"></span><button class="btn sm" data-add="materials">＋ Add</button></h3>
-        <table class="lines"><thead><tr><th>Qty</th><th>U/M</th><th>Item</th><th>Price</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${matRows}</tbody></table></div>
+        <table class="lines"><thead><tr><th>Qty</th><th>U/M</th><th>Item</th><th>Price</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${matRows}</tbody></table>
+        <p class="small mute" style="margin:6px 0 0">U/M: <b>ea</b> = price each, <b>C</b> = price per 100, <b>M</b> = price per 1,000.</p></div>
       <div class="card"><h3>Labor <span class="spacer"></span><button class="btn sm" data-add="labor">＋ Add</button></h3>
         <table class="lines"><thead><tr><th>Worker</th><th>Hrs</th><th>Rate</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${labRows}</tbody></table></div>
       <div class="card"><h3>Other charges <span class="spacer"></span><button class="btn sm" data-add="other_charges">＋ Add</button></h3>
@@ -167,7 +171,7 @@ function renderEditor() {
     </div>
     <datalist id="cat">${boot.catalog.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist>
     <datalist id="wk">${boot.workers.map((w) => `<option value="${esc(w.name)}">`).join('')}</datalist>
-    <datalist id="ums"><option value="ea"><option value="ft"><option value="bag"><option value="box"><option value="roll"><option value="lot"></datalist>`;
+`;
   renderTotals();
 }
 
@@ -263,8 +267,9 @@ function onEdit(e) {
     if (t.dataset.m === 'description' && e.type === 'change') {
       const c = boot.catalog.find((c) => c.name.toLowerCase() === t.value.toLowerCase());
       if (c) {
-        if (m.price === '' || m.price == null) m.price = c.price;
-        if (!m.um) m.um = c.um;
+        // A price list entry's price and unit go together (a per-M price needs M).
+        if (m.price === '' || m.price == null) { m.price = c.price; m.um = c.um; }
+        else if (!m.um) m.um = c.um;
         if (!m.qty) m.qty = 1;
         rerenderKeepFocus();
       }
@@ -288,13 +293,21 @@ function onEdit(e) {
 }
 
 async function onAction(e) {
-  const t = e.target.closest('[data-a],[data-add],[data-del]');
+  const t = e.target.closest('[data-a],[data-add],[data-del],[data-dup]');
   if (!t || !cur) return;
   if (t.dataset.add) {
     cur[t.dataset.add].push(t.dataset.add === 'labor' ? { worker_name: '', hours: '', rate: '' } : t.dataset.add === 'materials' ? { qty: '', um: '', description: '', price: '' } : { description: '', amount: '' });
     renderEditor();
     const rows = $$(`#editor [data-add="${t.dataset.add}"]`)[0].closest('.card').querySelectorAll('tbody tr');
     rows[rows.length - 1]?.querySelector('input')?.focus();
+    return;
+  }
+  if (t.dataset.dup) {
+    // Insert a copy right below the original, then put the cursor in it to adjust.
+    const list = cur[t.dataset.dup], i = +t.closest('tr').dataset.i;
+    list.splice(i + 1, 0, { ...list[i] });
+    renderEditor(); renderPreview(); scheduleSave();
+    $$(`#editor [data-dup="${t.dataset.dup}"]`)[i + 1]?.closest('tr').querySelector('input')?.focus();
     return;
   }
   if (t.dataset.del) {
@@ -495,8 +508,8 @@ async function renderSettings() {
         <p class="small mute" style="margin:8px 0 0">With a Tailscale login linked, the field app recognises that worker on their own phone, with no name to pick.${boot.identity?.login ? ` You are <b>${esc(boot.identity.login)}</b>.` : ''}</p></div>
       <div class="card"><h3>Materials price list</h3>
         <table class="lines" id="catT"><thead><tr><th>Item</th><th>U/M</th><th>Price</th><th></th></tr></thead><tbody>
-        ${boot.catalog.map((c) => `<tr data-id="${c.id}"><td><input data-c="name" value="${esc(c.name)}"></td><td style="width:60px"><input data-c="um" value="${esc(c.um ?? '')}"></td><td style="width:90px"><input type="number" step="0.01" data-c="price" value="${esc(c.price ?? '')}"></td><td style="width:20px"><button class="x" data-rm="catalog">×</button></td></tr>`).join('')}
-        <tr data-id=""><td><input data-c="name" placeholder="Add item…"></td><td><input data-c="um" placeholder="ea"></td><td><input type="number" step="0.01" data-c="price" placeholder="0.00"></td><td></td></tr>
+        ${boot.catalog.map((c) => `<tr data-id="${c.id}"><td><input data-c="name" value="${esc(c.name)}"></td><td style="width:64px">${umSelect('data-c="um"', c.um)}</td><td style="width:90px"><input type="number" step="0.01" data-c="price" value="${esc(c.price ?? '')}"></td><td style="width:20px"><button class="x" data-rm="catalog">×</button></td></tr>`).join('')}
+        <tr data-id=""><td><input data-c="name" placeholder="Add item…"></td><td>${umSelect('data-c="um"', 'ea')}</td><td><input type="number" step="0.01" data-c="price" placeholder="0.00"></td><td></td></tr>
         </tbody></table></div>
     </div>`;
 

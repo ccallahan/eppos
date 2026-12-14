@@ -135,8 +135,9 @@ function renderJob() {
       <div class="lines" id="mats">${job.materials.map((m, i) => `
         <div class="li" data-i="${i}">
           <input type="number" inputmode="decimal" step="any" min="0" data-m="qty" value="${esc(m.qty ?? '')}" ${dis}>
-          <input data-m="um" list="ums" value="${esc(m.um ?? '')}" ${dis}>
+          <span class="um" data-um title="Unit for pricing, set by the office">${esc(m.um ?? '')}</span>
           <input data-m="description" list="catalog" value="${esc(m.description ?? '')}" placeholder="Item" ${dis}>
+          <button class="x dup" data-dup="materials" ${dis} aria-label="Duplicate">⧉</button>
           <button class="x" data-del="materials" ${dis} aria-label="Remove">×</button>
         </div>`).join('')}</div>
       ${locked ? '' : `<button class="btn sm" id="addMat">＋ Add item</button>
@@ -151,6 +152,7 @@ function renderJob() {
           <select data-l="worker_name" ${dis}><option value=""></option>${[...new Set([...boot.workers.map((w) => w.name), l.worker_name].filter(Boolean))]
             .map((n) => `<option ${n === l.worker_name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
           <input type="number" inputmode="decimal" step="0.25" min="0" data-l="hours" value="${esc(l.hours ?? '')}" ${dis}>
+          <button class="x dup" data-dup="labor" ${dis} aria-label="Duplicate">⧉</button>
           <button class="x" data-del="labor" ${dis} aria-label="Remove">×</button>
         </div>`).join('')}</div>
       ${locked ? '' : `<button class="btn sm" id="addLab">＋ Add worker</button>`}
@@ -180,7 +182,7 @@ function wire(locked) {
       m[t.dataset.m] = t.value;
       if (t.dataset.m === 'description') {
         const c = boot.catalog.find((c) => c.name.toLowerCase() === t.value.toLowerCase());
-        if (c && !m.um) { m.um = c.um; row.querySelector('[data-m=um]').value = c.um || ''; }
+        if (c) { m.um = c.um; row.querySelector('[data-um]').textContent = c.um || ''; }
         if (c && !m.qty) { m.qty = 1; row.querySelector('[data-m=qty]').value = 1; }
       }
     }
@@ -191,6 +193,14 @@ function wire(locked) {
     const t = e.target;
     if (t.closest('#ctype') && t.dataset.c) { job.contract_type = t.dataset.c; dirty = true; renderJob(); return; }
     if (t.dataset.del) { job[t.dataset.del].splice(+t.closest('.li').dataset.i, 1); dirty = true; renderJob(); return; }
+    if (t.dataset.dup) {
+      // Copy the line right below the original (e.g. same item, different quantity).
+      const list = job[t.dataset.dup], i = +t.closest('.li').dataset.i;
+      list.splice(i + 1, 0, { ...list[i] });
+      dirty = true; renderJob();
+      [...document.querySelectorAll(`#main [data-dup="${t.dataset.dup}"]`)][i + 1]?.closest('.li').querySelector('input')?.focus();
+      return;
+    }
     if (t.id === 'addMat') { job.materials.push({ qty: '', um: '', description: '' }); renderJob(); focusLast('#mats', '[data-m=qty]'); return; }
     if (t.id === 'addLab') { job.labor.push({ worker_name: '', hours: '' }); renderJob(); return; }
     if (t.dataset.quick) {

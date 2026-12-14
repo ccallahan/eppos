@@ -23,12 +23,14 @@
   .empty { text-align: center; color: var(--mute); padding: 40px 10px; }
 
   .lines .li { display: grid; gap: 6px; align-items: center; margin-bottom: 8px; }
-  .mat .li { grid-template-columns: 64px 64px 1fr 36px; }
-  .lab .li { grid-template-columns: 1fr 84px 36px; }
+  .mat .li { grid-template-columns: 64px 30px 1fr 30px 30px; }
+  .lab .li { grid-template-columns: 1fr 84px 30px 30px; }
+  .mat .um { text-align: center; color: var(--mute, #667); font-weight: 600; }
   .li .x { border: 0; background: none; font-size: 22px; color: #9aa1b2; cursor: pointer; padding: 0; height: 38px; }
+  .li .x.dup { font-size: 18px; }
   .hdr { display: grid; gap: 6px; font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; }
-  .mat .hdr { grid-template-columns: 64px 64px 1fr 36px; }
-  .lab .hdr { grid-template-columns: 1fr 84px 36px; }
+  .mat .hdr { grid-template-columns: 64px 30px 1fr 60px; }
+  .lab .hdr { grid-template-columns: 1fr 84px 60px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .chip { border: 1px dashed #b9c0d0; background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 13px; cursor: pointer; color: var(--mute); }
   .foot { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px;
@@ -50,7 +52,6 @@
 <main id="main"></main>
 <div class="foot" id="foot" hidden></div>
 <datalist id="catalog"></datalist>
-<datalist id="ums"><option value="ea"><option value="ft"><option value="bag"><option value="box"><option value="roll"><option value="lot"></datalist>
 <script type="module" src="field.js"></script>
 </body>
 </html>

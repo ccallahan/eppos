@@ -46,9 +46,12 @@
   table.lines { width: 100%; border-collapse: collapse; }
   table.lines th { font-size: 11px; text-transform: uppercase; color: var(--mute); text-align: left; font-weight: 700; padding: 0 3px 4px; }
   table.lines td { padding: 2px 3px; }
-  table.lines input { padding: 6px 7px; font-size: 14px; }
+  table.lines input, table.lines select { padding: 6px 7px; font-size: 14px; }
   table.lines td.amt { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; padding-left: 6px; color: var(--mute); }
   table.lines .x { border: 0; background: none; color: #a3a9b8; cursor: pointer; font-size: 18px; padding: 0 2px; }
+  table.lines td.rowbtns { width: 44px; white-space: nowrap; }
+  table.lines .x[data-dup] { font-size: 15px; }
+  table.lines .x:hover { color: var(--blue); }
   table.lines input.miss { border-color: #f0c36d; background: #fffaf0; }
   .tot { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; font-variant-numeric: tabular-nums; font-size: 14px; }
   .tot .g { font-weight: 800; font-size: 16px; border-top: 1px solid var(--line); padding-top: 6px; }

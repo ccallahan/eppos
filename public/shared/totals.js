@@ -2,9 +2,30 @@
 const n = (v) => (v === null || v === undefined || v === '' || isNaN(+v) ? 0 : +v);
 const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 
+/**
+ * Units of measure. The price is per unit: "ea" per each, "C" per hundred and
+ * "M" per thousand (the Roman numerals), so 250 ft of wire at $95.00 / C is $237.50.
+ */
+export const UM_OPTIONS = [
+  { value: 'ea', label: 'ea', title: 'Each: price is per piece' },
+  { value: 'C', label: 'C', title: 'Per hundred: price is per 100' },
+  { value: 'M', label: 'M', title: 'Per thousand: price is per 1,000' },
+];
+const DIVISORS = { ea: 1, C: 100, M: 1000 };
+
+/** Any typed unit becomes one of ea, C, M (case-insensitive; anything else counts as each). */
+export function normUm(v) {
+  const u = String(v ?? '').trim();
+  if (/^c$/i.test(u)) return 'C';
+  if (/^m$/i.test(u)) return 'M';
+  return 'ea';
+}
+
+export const umDivisor = (um) => DIVISORS[normUm(um)];
+
 export function lineAmount(m) {
   if (m.price === null || m.price === undefined || m.price === '') return null;
-  return round2(n(m.qty) * n(m.price));
+  return round2(n(m.qty) * n(m.price) / umDivisor(m.um));
 }
 
 export function laborAmount(l) {

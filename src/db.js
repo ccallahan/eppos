@@ -118,6 +118,14 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sends_provider ON sends(provider_id)');
 const workerCols = db.prepare('PRAGMA table_info(workers)').all().map((c) => c.name);
 if (!workerCols.includes('tailscale_login')) db.exec('ALTER TABLE workers ADD COLUMN tailscale_login TEXT'); // links a worker to their Tailscale account
 
+// U/M is limited to ea, C (price per 100) and M (price per 1,000). Older units are converted
+// without changing any amount: per-foot prices become per-M at 1,000x, everything else is "each".
+for (const table of ['materials', 'catalog']) {
+  db.exec(`UPDATE ${table} SET um = 'M', price = price * 1000 WHERE lower(um) IN ('ft', 'feet', 'foot', 'lf')`);
+  db.exec(`UPDATE ${table} SET um = CASE WHEN um IN ('c', 'C') THEN 'C' WHEN um IN ('m', 'M') THEN 'M' ELSE 'ea' END
+           WHERE um IS NOT NULL AND um NOT IN ('ea', 'C', 'M')`);
+}
+
 const DEFAULT_SETTINGS = {
   company_name: 'DAVID F. OLDHAM',
   company_address1: '1427 E. Beaumont Drive',
@@ -167,9 +175,9 @@ if (db.prepare('SELECT COUNT(*) AS n FROM catalog').get().n === 0) {
     ['Old-work box', 'ea', 2.79],
     ['Duplex receptacle 15A', 'ea', 3.29],
     ['Single-pole switch', 'ea', 3.49],
-    ['12/2 NM-B Romex', 'ft', 0.95],
-    ['14/2 NM-B Romex', 'ft', 0.72],
-    ['Wire nuts', 'bag', 4.99],
+    ['12/2 NM-B Romex', 'M', 950.00],
+    ['14/2 NM-B Romex', 'M', 720.00],
+    ['Wire nuts', 'ea', 4.99],
     ['20A breaker', 'ea', 12.99],
     ['20A GFCI/AFCI breaker', 'ea', 54.99],
   ]) c.run(name, um, price);
